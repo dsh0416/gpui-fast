@@ -16,6 +16,7 @@ path = "src/gpui_renderer_d3d11.rs"
 doctest = false
 
 [features]
+harfbuzz-gpu = ["dep:illicit", "dep:scoped-tls", "windows/Win32_System_DataExchange"]
 bench-support = ["gpui/bench-support", "headless-renderer"]
 test-support = ["gpui/test-support", "headless-renderer"]
 # A renderer that draws scenes into an offscreen texture and reads them back.
@@ -26,6 +27,8 @@ anyhow.workspace = true
 etagere.workspace = true
 gpui.workspace = true
 gpui_util.workspace = true
+illicit = { version = "1.1.2", optional = true }
+scoped-tls = { version = "1", optional = true }
 image = { workspace = true, optional = true }
 itertools.workspace = true
 log.workspace = true

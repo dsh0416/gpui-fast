@@ -36,7 +36,7 @@ impl Twins {
         self.base_of_twin.contains_key(&font_id)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, fast_harfbuzz_gpu))]
     /// The upright face `font_id` was made from, or `font_id` itself.
     pub(crate) fn base(&self, font_id: FontId) -> FontId {
         self.base_of_twin.get(&font_id).copied().unwrap_or(font_id)
@@ -104,8 +104,8 @@ pub(crate) fn for_fallback(
 
 /// The style cosmic-text matches `font_id` with: a twin asks for italic, so
 /// cosmic-text's own fallback prefers italic faces where a family has them.
-pub(crate) fn style(twins: &Twins, font_id: FontId, face_style: Style) -> Style {
-    if twins.is_twin(font_id) {
+pub(crate) fn style(state: &CosmicTextSystemState, font_id: FontId, face_style: Style) -> Style {
+    if state.synthetic_italic.is_twin(font_id) {
         Style::Italic
     } else {
         face_style

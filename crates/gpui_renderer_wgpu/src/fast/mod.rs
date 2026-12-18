@@ -15,6 +15,8 @@ pub(crate) mod composition;
 pub(crate) mod dynamic_textures;
 pub(crate) mod frame;
 pub(crate) mod globals;
+#[cfg(fast_harfbuzz_gpu)]
+pub(crate) mod harfbuzz_gpu;
 pub(crate) mod layers;
 pub(crate) mod pass_state;
 pub(crate) mod rounded_clip;

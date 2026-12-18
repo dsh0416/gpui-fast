@@ -14,6 +14,8 @@ pub(crate) mod composition;
 pub(crate) mod dynamic_textures;
 #[cfg(feature = "font-kit")]
 pub(crate) mod font_traits;
+#[cfg(fast_harfbuzz_gpu)]
+pub(crate) mod harfbuzz_gpu;
 pub(crate) mod layers;
 pub(crate) mod missed_present;
 pub(crate) mod rounded_clip;

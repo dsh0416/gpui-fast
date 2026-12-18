@@ -96,6 +96,15 @@ pub(crate) fn draw_batches(renderer: &mut DirectXRenderer, scene: &Scene) -> Res
         .annotation
         .as_ref()
         .is_some_and(|annotation| unsafe { annotation.GetStatus().as_bool() });
+    // The labeled upstream loop can only bind ordinary texture ids.
+    #[cfg(feature = "harfbuzz-gpu")]
+    let capturing = capturing
+        && !scene
+            .monochrome_sprites
+            .iter()
+            .map(|s| s.tile.texture_id)
+            .chain(scene.polychrome_sprites.iter().map(|s| s.tile.texture_id))
+            .any(|id| id.index == super::harfbuzz_gpu::TEXTURE_INDEX);
     if capturing && scene.layers.frames.is_empty() {
         return Ok(false);
     }
@@ -298,6 +307,8 @@ pub(crate) fn draw_scene_masked(
             state,
             batch_params,
             sampler: &target.globals.sampler,
+            #[cfg(feature = "harfbuzz-gpu")]
+            shaders: None,
         };
         match batch {
             PrimitiveBatch::Shadows(range) if !occlusion.is_empty() => {
@@ -347,7 +358,7 @@ pub(crate) fn draw_scene_masked(
             ),
             PrimitiveBatch::MonochromeSprites { texture_id, range } => {
                 // The atlas has released the texture; upstream skips the batch.
-                let Some([view]) = target.atlas.get_texture_view(texture_id) else {
+                let Some([view]) = draw.sprite_view(target, texture_id)? else {
                     continue;
                 };
                 let pipeline = &pipelines.mono_sprites;
@@ -410,7 +421,7 @@ pub(crate) fn draw_scene_masked(
             }
             PrimitiveBatch::PolychromeSprites { texture_id, range } => {
                 // The atlas has released the texture; upstream skips the batch.
-                let Some([view]) = target.atlas.get_texture_view(texture_id) else {
+                let Some([view]) = draw.sprite_view(target, texture_id)? else {
                     continue;
                 };
                 let pipeline = &pipelines.poly_sprites;
@@ -444,9 +455,27 @@ struct Draw<'a> {
     state: &'a mut DrawState,
     batch_params: &'a ID3D11Buffer,
     sampler: &'a Option<ID3D11SamplerState>,
+    #[cfg(feature = "harfbuzz-gpu")]
+    shaders: Option<super::harfbuzz_gpu::gpu::Shaders>,
 }
 
 impl Draw<'_> {
+    fn sprite_view(
+        &mut self,
+        target: &Target<'_>,
+        id: gpui::AtlasTextureId,
+    ) -> Result<Option<[Option<ID3D11ShaderResourceView>; 1]>> {
+        #[cfg(feature = "harfbuzz-gpu")]
+        if id.index == super::harfbuzz_gpu::TEXTURE_INDEX {
+            let Some(binding) = super::harfbuzz_gpu::batch(target, id)? else {
+                return Ok(None);
+            };
+            self.shaders = Some(binding.shaders);
+            return Ok(Some([Some(binding.view)]));
+        }
+        Ok(target.atlas.get_texture_view(id))
+    }
+
     /// Upstream's `PipelineState::draw_range` (and `draw_range_with_texture`
     /// when `texture` is given).
     fn instances<T>(
@@ -467,8 +496,13 @@ impl Draw<'_> {
         let context = self.device_context;
         self.state
             .set_batch_start(context, self.batch_params, first_instance as u32)?;
-        self.state
-            .set_pipeline(context, pipeline, D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+        self.state.set_pipeline(
+            context,
+            pipeline,
+            D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP,
+            #[cfg(feature = "harfbuzz-gpu")]
+            self.shaders.as_ref(),
+        );
         if let Some(texture) = texture {
             self.state.set_texture(context, texture, self.sampler);
         }

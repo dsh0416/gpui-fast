@@ -61,7 +61,11 @@ impl DrawState {
         device_context: &ID3D11DeviceContext,
         pipeline: &PipelineState<T>,
         topology: D3D_PRIMITIVE_TOPOLOGY,
+        #[cfg(feature = "harfbuzz-gpu")] shaders: Option<&super::harfbuzz_gpu::gpu::Shaders>,
     ) {
+        let (vertex, fragment) = (&pipeline.vertex, &pipeline.fragment);
+        #[cfg(feature = "harfbuzz-gpu")]
+        let (vertex, fragment) = shaders.map_or((vertex, fragment), |s| (&s.vertex, &s.fragment));
         unsafe {
             if self.instances.as_ref() != Some(&pipeline.instances.view) {
                 let view = std::slice::from_ref(&pipeline.instances.view);
@@ -73,13 +77,13 @@ impl DrawState {
                 device_context.IASetPrimitiveTopology(topology);
                 self.topology = Some(topology);
             }
-            if self.vertex.as_ref() != Some(&pipeline.vertex) {
-                device_context.VSSetShader(&pipeline.vertex, None);
-                self.vertex = Some(pipeline.vertex.clone());
+            if self.vertex.as_ref() != Some(vertex) {
+                device_context.VSSetShader(vertex, None);
+                self.vertex = Some(vertex.clone());
             }
-            if self.fragment.as_ref() != Some(&pipeline.fragment) {
-                device_context.PSSetShader(&pipeline.fragment, None);
-                self.fragment = Some(pipeline.fragment.clone());
+            if self.fragment.as_ref() != Some(fragment) {
+                device_context.PSSetShader(fragment, None);
+                self.fragment = Some(fragment.clone());
             }
             if self.blend_state.as_ref() != Some(&pipeline.blend_state) {
                 device_context.OMSetBlendState(&pipeline.blend_state, None, 0xFFFFFFFF);

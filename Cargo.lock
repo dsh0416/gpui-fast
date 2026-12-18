@@ -3252,6 +3252,8 @@ dependencies = [
  "objc2-security",
  "parking_lot",
  "pathfinder_geometry",
+ "pkg-config",
+ "scoped-tls",
  "smallvec",
  "thiserror 2.0.17",
  "zed-font-kit 0.14.1-zed",
@@ -3580,6 +3582,7 @@ dependencies = [
  "gpui_renderer_d3d11 0.3.0",
  "gpui_scheduler 0.3.0",
  "gpui_util 0.3.0",
+ "illicit",
  "image",
  "itertools 0.14.0",
  "log",
@@ -3650,10 +3653,12 @@ dependencies = [
  "find-msvc-tools",
  "gpui 0.3.0",
  "gpui_util 0.3.0",
+ "illicit",
  "image",
  "itertools 0.14.0",
  "log",
  "parking_lot",
+ "scoped-tls",
  "windows 0.62.2",
  "windows-core 0.62.2",
 ]
@@ -3692,8 +3697,10 @@ dependencies = [
  "log",
  "naga",
  "parking_lot",
+ "pkg-config",
  "profiling",
  "raw-window-handle",
+ "scoped-tls",
  "skrifa 0.40.0",
  "smallvec",
  "swash",
@@ -4350,6 +4357,28 @@ checksum = "3acae9609540aa318d1bc588455225fb2085b9ed0c4f6bd0d9d5bcd86f1a0344"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "illicit"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a8b336d323555c6ca57e96f90df894ce3f621a25c3862a9d2d8e67caa31710d3"
+dependencies = [
+ "illicit-macro",
+ "owning_ref",
+ "scopeguard",
+]
+
+[[package]]
+name = "illicit-macro"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e735fac4fa42c34ce6d7fb2f5a729bf1e5db239f3b09aa7bf36f2068147d7d96"
+dependencies = [
+ "proc-macro-error",
+ "quote",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -5931,6 +5960,15 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "owning_ref"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6ff55baddef9e4ad00f88b6c743a2a8062d4c6ade126c2a528644b8e444d52ce"
+dependencies = [
+ "stable_deref_trait",
 ]
 
 [[package]]

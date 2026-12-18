@@ -47,6 +47,8 @@ struct ReclaimPollState {
 }
 
 pub struct WgpuAtlas {
+    #[cfg(fast_harfbuzz_gpu)]
+    pub(crate) fast_outlines: crate::fast::harfbuzz_gpu::Outlines,
     state: Mutex<AtlasState<WgpuAtlasTextures>>,
     glyphs_invalidated: AtlasInvalidationFlag,
 }
@@ -90,6 +92,8 @@ impl WgpuAtlas {
         color_texture_format: wgpu::TextureFormat,
     ) -> Self {
         let max_texture_size = device.limits().max_texture_dimension_2d;
+        #[cfg(fast_harfbuzz_gpu)]
+        let fast_outlines = crate::fast::harfbuzz_gpu::Outlines::new(&device);
         let state = AtlasState::new(WgpuAtlasTextures {
             device,
             queue,
@@ -105,6 +109,8 @@ impl WgpuAtlas {
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         WgpuAtlas {
+            #[cfg(fast_harfbuzz_gpu)]
+            fast_outlines,
             state: Mutex::new(state),
             glyphs_invalidated,
         }
@@ -256,6 +262,8 @@ impl WgpuAtlas {
     /// The atlas will lazily recreate textures as needed on subsequent frames.
     pub fn handle_device_lost(&self, context: &WgpuContext) {
         self.state.lock().clear(|textures| {
+            #[cfg(fast_harfbuzz_gpu)]
+            crate::fast::harfbuzz_gpu::Outlines::reset(&self.fast_outlines, &context.device);
             textures.device = context.device.clone();
             textures.queue = context.queue.clone();
             textures.color_texture_format = context.color_texture_format();
@@ -277,6 +285,11 @@ impl PlatformAtlas for WgpuAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
+        #[cfg(fast_harfbuzz_gpu)]
+        return crate::fast::harfbuzz_gpu::lookup(&self.fast_outlines, key, |key| {
+            self.state.lock().get_or_insert_with(key, build)
+        });
+        #[cfg(not(fast_harfbuzz_gpu))]
         self.state.lock().get_or_insert_with(key, build)
     }
 
@@ -349,6 +362,10 @@ impl AtlasBackend for WgpuAtlasTextures {
         size: Size<DevicePixels>,
         bytes: &[u8],
     ) -> Result<AtlasTile> {
+        #[cfg(fast_harfbuzz_gpu)]
+        if let Some(tile) = crate::fast::harfbuzz_gpu::take_tile(kind, size, bytes) {
+            return Ok(tile);
+        }
         let tile = self
             .allocate(size, kind, is_image)
             .context("failed to allocate")?;

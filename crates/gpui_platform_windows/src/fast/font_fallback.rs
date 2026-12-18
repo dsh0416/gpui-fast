@@ -96,6 +96,8 @@ fn family_font_info(
     Ok(Some(FontInfo {
         font_family_h,
         face_info: font_face_info(&font_face),
+        #[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+        fast_paint: super::harfbuzz_gpu::Paint::default(),
         font_face,
         features,
         fallbacks,

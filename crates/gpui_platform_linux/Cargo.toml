@@ -17,6 +17,7 @@ doctest = false
 
 [features]
 default = ["wayland", "x11"]
+harfbuzz-gpu = ["gpui_renderer_wgpu?/harfbuzz-gpu"]
 test-support = ["gpui/test-support"]
 wayland = [
     "dep:accesskit_unix",

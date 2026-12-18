@@ -509,6 +509,9 @@ impl AppleTextSystemState {
             font_kit::canvas::RasterizationOptions::GrayscaleAa,
         )?);
 
+        #[cfg(fast_harfbuzz_gpu)]
+        let bounds = crate::fast::harfbuzz_gpu::color_bounds(params, font, bounds);
+
         // Expand the bounds by 1 pixel on each side to give CG room for anti-aliasing.
         Ok(bounds.dilate(DevicePixels(1)))
     }
@@ -518,6 +521,12 @@ impl AppleTextSystemState {
         params: &RenderGlyphParams,
         glyph_bounds: Bounds<DevicePixels>,
     ) -> Result<(Size<DevicePixels>, Vec<u8>)> {
+        #[cfg(fast_harfbuzz_gpu)]
+        if let Some(tile) =
+            crate::fast::harfbuzz_gpu::outline(params, glyph_bounds, &self.fonts, &self.italics)
+        {
+            return Ok(tile);
+        }
         if glyph_bounds.size.width.0 == 0 || glyph_bounds.size.height.0 == 0 {
             anyhow::bail!("glyph bounds are empty");
         } else {

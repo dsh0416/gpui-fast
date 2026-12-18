@@ -43,6 +43,8 @@ impl Drop for MetalAtlasFrameGuard {
 }
 
 pub struct MetalAtlas {
+    #[cfg(fast_harfbuzz_gpu)]
+    pub(crate) fast_outlines: crate::fast::harfbuzz_gpu::Outlines,
     state: Mutex<AtlasState<MetalAtlasTextures>>,
     glyphs_invalidated: AtlasInvalidationFlag,
 }
@@ -52,6 +54,8 @@ impl MetalAtlas {
         device: Retained<ProtocolObject<dyn MTLDevice>>,
         supports_shared_storage: bool,
     ) -> Self {
+        #[cfg(fast_harfbuzz_gpu)]
+        let fast_outlines = crate::fast::harfbuzz_gpu::Outlines::new(&device);
         let state = AtlasState::new(MetalAtlasTextures {
             device,
             supports_shared_storage,
@@ -64,6 +68,8 @@ impl MetalAtlas {
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         MetalAtlas {
+            #[cfg(fast_harfbuzz_gpu)]
+            fast_outlines,
             state: Mutex::new(state),
             glyphs_invalidated,
         }
@@ -123,6 +129,11 @@ impl PlatformAtlas for MetalAtlas {
         key: AtlasKey,
         build: &mut dyn FnMut() -> Result<Option<(Size<DevicePixels>, Cow<'a, [u8]>)>>,
     ) -> Result<Option<AtlasTile>> {
+        #[cfg(fast_harfbuzz_gpu)]
+        return crate::fast::harfbuzz_gpu::lookup(&self.fast_outlines, key, |key| {
+            self.state.lock().get_or_insert_with(key, build)
+        });
+        #[cfg(not(fast_harfbuzz_gpu))]
         self.state.lock().get_or_insert_with(key, build)
     }
 
@@ -151,6 +162,10 @@ impl AtlasBackend for MetalAtlasTextures {
         size: Size<DevicePixels>,
         bytes: &[u8],
     ) -> Result<AtlasTile> {
+        #[cfg(fast_harfbuzz_gpu)]
+        if let Some(tile) = crate::fast::harfbuzz_gpu::take_tile(kind, size, bytes) {
+            return Ok(tile);
+        }
         let upload = AtlasUpload::new(kind, size, bytes)?;
         let tile = self.allocate(size, kind, is_image)?;
         let texture = self

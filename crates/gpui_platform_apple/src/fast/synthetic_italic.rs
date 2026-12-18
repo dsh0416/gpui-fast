@@ -7,7 +7,13 @@ use core_text::{
 use font_kit::{font::Font, properties::Style};
 use gpui::{FontId, FontStyle};
 use pathfinder_geometry::transform2d::Transform2F;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+
+const ANGLE: f64 = 12.;
+
+pub(super) fn shear() -> f32 {
+    (ANGLE as f32).to_radians().tan()
+}
 
 unsafe extern "C" {
     fn CTFontCreateCopyWithAttributes(
@@ -21,7 +27,7 @@ unsafe extern "C" {
 #[derive(Default)]
 pub(crate) struct Italics {
     variants: HashMap<FontId, FontId>,
-    synthetic: HashSet<FontId>,
+    synthetic: HashMap<FontId, FontId>,
 }
 
 impl Italics {
@@ -32,12 +38,17 @@ impl Italics {
         *self.variants.entry(base).or_insert_with(|| {
             let id = FontId(fonts.len());
             fonts.push(fonts[base.0].clone());
-            self.synthetic.insert(id);
+            self.synthetic.insert(id, base);
             id
         })
     }
     pub(crate) fn contains(&self, id: FontId) -> bool {
-        self.synthetic.contains(&id)
+        self.synthetic.contains_key(&id)
+    }
+
+    #[cfg(fast_harfbuzz_gpu)]
+    pub(super) fn base(&self, id: FontId) -> FontId {
+        self.synthetic.get(&id).copied().unwrap_or(id)
     }
 }
 
@@ -50,7 +61,7 @@ pub(crate) fn sized(font: &Font, size: f64, italic: bool) -> CTFont {
     if !italic {
         return native.clone_with_font_size(size);
     }
-    let matrix = CGAffineTransform::new(1., 0., 12_f64.to_radians().tan(), 1., 0., 0.);
+    let matrix = CGAffineTransform::new(1., 0., ANGLE.to_radians().tan(), 1., 0., 0.);
     unsafe {
         CTFont::wrap_under_create_rule(CTFontCreateCopyWithAttributes(
             native.as_concrete_TypeRef(),
@@ -63,7 +74,7 @@ pub(crate) fn sized(font: &Font, size: f64, italic: bool) -> CTFont {
 
 pub(crate) fn raster_transform(scale: f32, italic: bool) -> Transform2F {
     if italic {
-        Transform2F::row_major(scale, -scale * 12_f32.to_radians().tan(), 0., scale, 0., 0.)
+        Transform2F::row_major(scale, -scale * shear(), 0., scale, 0., 0.)
     } else {
         Transform2F::from_scale(scale)
     }

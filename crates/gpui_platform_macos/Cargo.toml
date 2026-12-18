@@ -22,6 +22,7 @@ test-support = ["gpui/test-support", "headless-renderer", "gpui_platform_apple/t
 headless-renderer = ["gpui/headless-renderer", "gpui_platform_apple/headless-renderer"]
 runtime_shaders = ["gpui_platform_apple/runtime_shaders"]
 font-kit = ["gpui_platform_apple/font-kit"]
+harfbuzz-gpu = ["font-kit", "gpui_platform_apple/harfbuzz-gpu"]
 
 [dependencies]
 gpui.workspace = true

@@ -18,7 +18,12 @@ impl MetalRenderer {
         viewport_size: Size<DevicePixels>,
         surface_textures: &mut Vec<CFRetained<CVMetalTexture>>,
     ) -> Result<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
-        if scene.layers.frames.is_empty() {
+        // Outline batches use the same dispatch on the main target, in a
+        // rounded clip, and in a scroll tile.
+        if scene.layers.frames.is_empty()
+            && (!cfg!(fast_harfbuzz_gpu)
+                || (scene.monochrome_sprites.is_empty() && scene.polychrome_sprites.is_empty()))
+        {
             return self.draw_primitives_to_texture(
                 scene,
                 instance_bindings,
@@ -169,9 +174,37 @@ impl MetalRenderer {
                 PrimitiveBatch::Underlines(range) => {
                     self.draw_underlines(range, instance_bindings, command_encoder)
                 }
-                PrimitiveBatch::MonochromeSprites { texture_id, range } => self
-                    .draw_monochrome_sprites(texture_id, range, instance_bindings, command_encoder),
+                PrimitiveBatch::MonochromeSprites { texture_id, range } => {
+                    #[cfg(fast_harfbuzz_gpu)]
+                    if crate::fast::harfbuzz_gpu::draw(
+                        self,
+                        texture_id,
+                        gpui::AtlasTextureKind::Monochrome,
+                        &range,
+                        instance_bindings,
+                        command_encoder,
+                    ) {
+                        continue;
+                    }
+                    self.draw_monochrome_sprites(
+                        texture_id,
+                        range,
+                        instance_bindings,
+                        command_encoder,
+                    );
+                }
                 PrimitiveBatch::PolychromeSprites { texture_id, range } => {
+                    #[cfg(fast_harfbuzz_gpu)]
+                    if crate::fast::harfbuzz_gpu::draw(
+                        self,
+                        texture_id,
+                        gpui::AtlasTextureKind::Polychrome,
+                        &range,
+                        instance_bindings,
+                        command_encoder,
+                    ) {
+                        continue;
+                    }
                     if crate::fast::rounded_clip::draw_group(
                         self,
                         scene,

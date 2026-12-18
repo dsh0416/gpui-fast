@@ -15,7 +15,10 @@
 
 use skrifa::{
     FontRef, GlyphId, MetadataProvider,
-    color::{Brush, ColorGlyphFormat, ColorPainter, ColorStop, CompositeMode, Extend, Transform},
+    color::{
+        Brush, ColorGlyph, ColorGlyphFormat, ColorPainter, ColorStop, CompositeMode, Extend,
+        Transform,
+    },
     instance::{LocationRef, Size},
     outline::{DrawSettings, OutlinePen},
     raw::{TableProvider, types::BoundingBox},
@@ -32,11 +35,14 @@ const FOREGROUND_PALETTE_INDEX: u16 = 0xFFFF;
 
 /// The hook `render_glyph_image` calls for emoji glyphs.
 pub(crate) fn for_params(
-    font: &cosmic_text::Font,
-    db: &cosmic_text::fontdb::Database,
+    state: &crate::cosmic_text_system::CosmicTextSystemState,
     params: &gpui::RenderGlyphParams,
 ) -> Option<Image> {
-    let index = db.face(font.id())?.index;
+    if !params.is_emoji {
+        return None;
+    }
+    let font = &state.loaded_fonts[params.font_id.0].font;
+    let index = state.font_system.db().face(font.id())?.index;
     let glyph_id = u16::try_from(params.glyph_id.0).ok()?;
     // Same offset swash gets for every other glyph.
     let offset = (
@@ -52,22 +58,18 @@ pub(crate) fn for_params(
     )
 }
 
-/// Renders `glyph_id` from the face at `index` in `data` when it is a COLRv1
-/// glyph that swash cannot draw: the glyph has a COLRv1 paint, no COLRv0
-/// layers, and the font carries no bitmap strikes. Returns `None` for every
-/// other glyph so the caller keeps using swash.
-///
-/// `ppem` is the pixel size of one em, `offset` the subpixel offset in pixels
-/// (x right, y up, as swash's render offset).
-pub(crate) fn render(
-    data: &[u8],
-    index: u32,
+pub(super) fn has_bitmap_strikes(font: &FontRef<'_>) -> bool {
+    font.cbdt().is_ok() || font.sbix().is_ok()
+}
+
+/// The GPU can use the same clip box as the CPU without drawing the paint graph.
+pub(super) fn prepare<'a>(
+    font: &FontRef<'a>,
     glyph_id: u16,
     ppem: f32,
     offset: (f32, f32),
-) -> Option<Image> {
-    let font = FontRef::from_index(data, index).ok()?;
-    if font.cbdt().is_ok() || font.sbix().is_ok() {
+) -> Option<(ColorGlyph<'a>, Placement, tiny_skia::Transform)> {
+    if has_bitmap_strikes(font) {
         return None;
     }
     let glyph_id = GlyphId::new(glyph_id as u32);
@@ -102,8 +104,12 @@ pub(crate) fn render(
     let right = (bounds.x_max + offset.0).ceil() as i32;
     let top = (bounds.y_max + offset.1).ceil() as i32;
     let bottom = (bounds.y_min + offset.1).floor() as i32;
-    let width = u32::try_from(right - left).ok().filter(|w| *w > 0)?;
-    let height = u32::try_from(top - bottom).ok().filter(|h| *h > 0)?;
+    let width = u32::try_from(right.checked_sub(left)?)
+        .ok()
+        .filter(|w| *w > 0)?;
+    let height = u32::try_from(top.checked_sub(bottom)?)
+        .ok()
+        .filter(|h| *h > 0)?;
 
     // Font units (y up) to pixmap pixels (y down).
     let base = tiny_skia::Transform::from_row(
@@ -114,6 +120,31 @@ pub(crate) fn render(
         offset.0 - left as f32,
         top as f32 - offset.1,
     );
+    let placement = Placement {
+        left,
+        top,
+        width,
+        height,
+    };
+    Some((glyph, placement, base))
+}
+
+/// Renders `glyph_id` from the face at `index` in `data` when it is a COLRv1
+/// glyph that swash cannot draw: the glyph has a COLRv1 paint, no COLRv0
+/// layers, and the font carries no bitmap strikes. Returns `None` for every
+/// other glyph so the caller keeps using swash.
+///
+/// `ppem` is the pixel size of one em, `offset` the subpixel offset in pixels
+/// (x right, y up, as swash's render offset).
+pub(crate) fn render(
+    data: &[u8],
+    index: u32,
+    glyph_id: u16,
+    ppem: f32,
+    offset: (f32, f32),
+) -> Option<Image> {
+    let font = FontRef::from_index(data, index).ok()?;
+    let (glyph, placement, base) = prepare(&font, glyph_id, ppem, offset)?;
     let palette = font
         .color_palettes()
         .get(0)
@@ -123,9 +154,9 @@ pub(crate) fn render(
     let mut painter = Painter {
         font: &font,
         palette,
-        width,
-        height,
-        layers: vec![Pixmap::new(width, height)?],
+        width: placement.width,
+        height: placement.height,
+        layers: vec![Pixmap::new(placement.width, placement.height)?],
         transforms: vec![base],
         clips: vec![None],
     };
@@ -147,12 +178,7 @@ pub(crate) fn render(
 
     let mut image = Image::new();
     image.content = Content::Color;
-    image.placement = Placement {
-        left,
-        top,
-        width,
-        height,
-    };
+    image.placement = placement;
     image.data = data;
     Some(image)
 }

@@ -78,6 +78,7 @@ fn rounded_overflow_frame_cost(cx: &mut gpui::TestAppContext) {
                         &view,
                         device_size(side as i32, side as i32),
                         wgpu::Color::WHITE,
+                        &mut None,
                     )
                     .unwrap();
                     let encoded = start.elapsed();
@@ -999,7 +1000,8 @@ impl Harness {
             b: clear.b as f64,
             a: clear.a as f64,
         };
-        crate::fast::frame::record_into(self, scene, &view, size, clear).expect("frame recorded");
+        crate::fast::frame::record_into(self, scene, &view, size, clear, &mut None)
+            .expect("frame recorded");
         read_back(&self.device, &self.queue, &texture, self.format)
     }
 

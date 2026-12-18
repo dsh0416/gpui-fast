@@ -55,8 +55,8 @@ struct LoadedFontKey {
 pub(crate) struct CosmicTextSystemState {
     pub(crate) font_system: FontSystem,
     scratch: ShapeBuffer,
-    swash_scale_context: ScaleContext,
-    pending_glyph_images: FxHashMap<RenderGlyphParams, swash::scale::image::Image>,
+    pub(crate) swash_scale_context: ScaleContext,
+    pub(crate) pending_glyph_images: FxHashMap<RenderGlyphParams, swash::scale::image::Image>,
     /// Contains all already loaded fonts, including all faces. Indexed by `FontId`.
     pub(crate) loaded_fonts: Vec<LoadedFont>,
     /// Caches `loaded_fonts` by face, family and weights, so neither
@@ -89,7 +89,7 @@ pub(crate) struct LoadedFont {
     user_fallback_chain: Arc<[(FontId, SharedString)]>,
     /// The weight this font is drawn at: a weight on a variable face's weight
     /// axis, or the face's own weight.
-    weight: cosmic_text::Weight,
+    pub(crate) weight: cosmic_text::Weight,
     /// The weight the caller asked for. Fallback faces are picked and
     /// variable fallback faces are drawn at this weight, so a primary face
     /// that lacks the weight doesn't hold its fallbacks back.
@@ -98,7 +98,7 @@ pub(crate) struct LoadedFont {
     weight_axis: Option<WeightAxis>,
     /// The variation coordinates `weight` is drawn with; none for a face
     /// without a weight axis.
-    coords: Vec<swash::NormalizedCoord>,
+    pub(crate) coords: Vec<swash::NormalizedCoord>,
 }
 
 /// The normalized variation coordinates that draw `font` at `weight`.
@@ -376,6 +376,9 @@ impl PlatformTextSystem for CosmicTextSystem {
         _font_id: FontId,
         _font_size: Pixels,
     ) -> TextRenderingMode {
+        #[cfg(fast_harfbuzz_gpu)]
+        return crate::fast::harfbuzz_gpu::cosmic::mode();
+        #[cfg(not(fast_harfbuzz_gpu))]
         TextRenderingMode::Subpixel
     }
 }
@@ -415,11 +418,7 @@ impl CosmicTextSystemState {
         Some(FontMatchProperties {
             primary_family_name: first_family.0.clone().into(),
             stretch: face.stretch,
-            style: crate::fast::synthetic_italic::style(
-                &self.synthetic_italic,
-                font_id,
-                face.style,
-            ),
+            style: crate::fast::synthetic_italic::style(self, font_id, face.style),
             weight: loaded_font.weight,
             fallback_weight: loaded_font.requested_weight,
             features: loaded_font.features.clone(),
@@ -756,6 +755,10 @@ impl CosmicTextSystemState {
     }
 
     fn raster_bounds(&mut self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
+        #[cfg(fast_harfbuzz_gpu)]
+        if let Some(bounds) = crate::fast::harfbuzz_gpu::cosmic::bounds(self, params) {
+            return Ok(bounds);
+        }
         let Some(image) = self.render_glyph_image(params)? else {
             return Ok(Bounds::default());
         };
@@ -779,12 +782,18 @@ impl CosmicTextSystemState {
             anyhow::bail!("glyph bounds are empty");
         }
 
+        #[cfg(fast_harfbuzz_gpu)]
+        if let Some(image) = crate::fast::harfbuzz_gpu::cosmic::offer(self, params, glyph_bounds) {
+            return Ok(image);
+        }
         let mut image = match self.pending_glyph_images.remove(params) {
             Some(image) => image,
             None => self
                 .render_glyph_image(params)?
                 .context("no glyph image for nonempty raster bounds")?,
         };
+        #[cfg(fast_harfbuzz_gpu)]
+        crate::fast::harfbuzz_gpu::cosmic::pad(&mut image, glyph_bounds)?;
         let bitmap_size = glyph_bounds.size;
         match image.content {
             swash::scale::image::Content::Color | swash::scale::image::Content::SubpixelMask => {
@@ -825,10 +834,7 @@ impl CosmicTextSystemState {
             params.subpixel_variant.y as f32 / SUBPIXEL_VARIANTS_Y as f32 / params.scale_factor,
         );
 
-        if params.is_emoji // crate::fast::colr_v1 draws the COLRv1 emoji swash leaves blank
-            && let Some(image) =
-                crate::fast::colr_v1::for_params(&loaded_font.font, self.font_system.db(), params)
-        {
+        if let Some(image) = crate::fast::colr_v1::for_params(self, params) {
             return Ok(Some(image));
         }
 

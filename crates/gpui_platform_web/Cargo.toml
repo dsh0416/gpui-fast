@@ -14,6 +14,7 @@ workspace = true
 
 [features]
 default = ["multithreaded"]
+harfbuzz-gpu = ["gpui_renderer_wgpu/harfbuzz-gpu"]
 multithreaded = ["dep:wasm_thread", "gpui_scheduler/wasm-threads"]
 
 [lib]

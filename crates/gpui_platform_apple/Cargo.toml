@@ -23,6 +23,7 @@ test-support = ["gpui/test-support", "headless-renderer"]
 headless-renderer = ["gpui/headless-renderer"]
 runtime_shaders = []
 font-kit = ["dep:font-kit", "dep:core-text", "dep:objc2-core-text", "dep:pathfinder_geometry"]
+harfbuzz-gpu = ["font-kit", "dep:pkg-config", "dep:scoped-tls"]
 
 [dependencies]
 gpui.workspace = true
@@ -83,6 +84,12 @@ thiserror.workspace = true
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.build-dependencies]
 cbindgen.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+scoped-tls = { version = "1", optional = true }
+
+[target.'cfg(target_os = "macos")'.build-dependencies]
+pkg-config = { version = "0.3", optional = true }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

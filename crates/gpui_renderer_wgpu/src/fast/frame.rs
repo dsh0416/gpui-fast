@@ -39,8 +39,10 @@ use crate::fast::layers::{TileCache, composite, raster};
 use crate::fast::pass_state::PassState;
 use crate::fast::rounded_clip::{Clip, ClipPass, ClipSets, Masks};
 use crate::wgpu_renderer::{
-    GlobalParams, InstanceData, WgpuBindGroupLayouts, WgpuPipelines, WgpuRendererCore,
+    FrameQueries, GlobalParams, InstanceData, WgpuBindGroupLayouts, WgpuPipelines, WgpuRendererCore,
 };
+
+pub(crate) type Queries<'a> = Option<&'a mut (dyn FrameQueries + 'static)>;
 
 /// The renderer's state that outlives a frame.
 #[derive(Default)]
@@ -250,14 +252,19 @@ fn plan_scene<'a>(
 /// windows' frames and the headless renderer's. Records and submits the
 /// frame. The storage-buffer and WebGL instance-texture transports share the
 /// scene graph, including rounded clip scopes.
-pub(crate) fn record_frame(
+pub(crate) fn submit(
     renderer: &mut WgpuRendererCore,
     scene: &Scene,
     frame_view: &wgpu::TextureView,
     size: gpui::Size<gpui::DevicePixels>,
     clear_color: wgpu::Color,
-) -> Result<Option<wgpu::SubmissionIndex>> {
-    record_into(renderer, scene, frame_view, size, clear_color)
+    queries: &mut Queries<'_>,
+) -> Result<bool> {
+    // Browser WebGPU submits the commands but returns no SubmissionIndex.
+    // Report that we handled the frame independently of the optional fence,
+    // or the upstream pass will clear and repaint it without our glyphs.
+    record_into(renderer, scene, frame_view, size, clear_color, queries)?;
+    Ok(true)
 }
 
 /// Records `scene` into `frame_view`, of `size`, cleared to `clear` first, and
@@ -268,11 +275,12 @@ pub(crate) fn record_into(
     frame_view: &wgpu::TextureView,
     size: gpui::Size<gpui::DevicePixels>,
     clear: wgpu::Color,
+    queries: &mut Queries<'_>,
 ) -> Result<Option<wgpu::SubmissionIndex>> {
     // The state is taken for the frame so that it can change while the host
     // lends out the GPU objects.
     let mut state = std::mem::take(host.frame_state());
-    let result = record_with(host, &mut state, scene, frame_view, size, clear);
+    let result = record_with(host, &mut state, scene, frame_view, size, clear, queries);
     *host.frame_state() = state;
     result
 }
@@ -284,6 +292,7 @@ fn record_with(
     frame_view: &wgpu::TextureView,
     size: gpui::Size<gpui::DevicePixels>,
     clear: wgpu::Color,
+    queries: &mut Queries<'_>,
 ) -> Result<Option<wgpu::SubmissionIndex>> {
     state.bind_groups.begin_frame();
     state.depth.begin_frame();
@@ -370,6 +379,7 @@ fn record_with(
                 &rasters,
                 &raster_indices,
                 &graph,
+                queries,
             );
             state.scene_globals = globals;
             Ok(submission)
@@ -611,6 +621,7 @@ fn record(
     rasters: &[raster::TileRaster],
     raster_indices: &[usize],
     graph: &DrawGraph,
+    queries: &mut Queries<'_>,
 ) -> Option<wgpu::SubmissionIndex> {
     let mut masks = std::mem::take(&mut state.masks);
     masks.begin_frame();
@@ -631,6 +642,7 @@ fn record(
             tile,
             raster_indices[index],
             graph,
+            queries,
         );
     }
     let main = graph.scenes.len() - 1;
@@ -648,6 +660,7 @@ fn record(
             graph,
             clip_pass: ClipPass::Main,
         },
+        queries,
     );
     masks.finish_frame();
     state.masks = masks;
@@ -797,6 +810,7 @@ pub(crate) fn draw_scene(
     globals: &[GlobalParams],
     encoder: &mut wgpu::CommandEncoder,
     draw: &SceneDraw,
+    queries: &mut Queries<'_>,
 ) {
     let graph = draw.graph;
     let pipelines = target.pipelines;
@@ -829,6 +843,7 @@ pub(crate) fn draw_scene(
 
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(draw.label),
+        timestamp_writes: queries.as_deref_mut().and_then(|q| q.timestamp_writes()),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
             view: draw.view,
             resolve_target: None,
@@ -848,6 +863,9 @@ pub(crate) fn draw_scene(
         }),
         ..Default::default()
     });
+    if let Some(q) = queries.as_deref_mut() {
+        q.pass_began(&mut pass);
+    }
     let mut bound = PassState::default();
     let mut viewport = None;
     for step in steps {
@@ -922,6 +940,23 @@ pub(crate) fn draw_scene(
                 range,
             ),
             PrimitiveBatch::MonochromeSprites { texture_id, range } => {
+                #[cfg(fast_harfbuzz_gpu)]
+                if let Some((pipeline, group)) = super::harfbuzz_gpu::batch(
+                    target,
+                    texture_id,
+                    gpui::AtlasTextureKind::Monochrome,
+                ) {
+                    draw_batch(
+                        &mut pass,
+                        &mut bound,
+                        scene_globals,
+                        &pipeline,
+                        &upload.monochrome_sprites,
+                        Some(&group),
+                        range,
+                    );
+                    continue;
+                }
                 let Some(texture) = atlas_bind_group(target.atlas, &texture_bind_group, texture_id)
                 else {
                     continue;
@@ -978,6 +1013,23 @@ pub(crate) fn draw_scene(
                 }
             }
             PrimitiveBatch::PolychromeSprites { texture_id, range } => {
+                #[cfg(fast_harfbuzz_gpu)]
+                if let Some((pipeline, group)) = super::harfbuzz_gpu::batch(
+                    target,
+                    texture_id,
+                    gpui::AtlasTextureKind::Polychrome,
+                ) {
+                    draw_batch(
+                        &mut pass,
+                        &mut bound,
+                        scene_globals,
+                        &pipeline,
+                        &upload.polychrome_sprites,
+                        Some(&group),
+                        range,
+                    );
+                    continue;
+                }
                 let Some(texture) = polychrome_bind_group(target, &texture_bind_group, texture_id)
                 else {
                     continue;
@@ -998,6 +1050,9 @@ pub(crate) fn draw_scene(
             // Native views are only composited by the Metal renderer.
             PrimitiveBatch::NativeViews(_) => {}
         }
+    }
+    if let Some(q) = queries.as_deref_mut() {
+        q.pass_ending(&mut pass);
     }
     drop(pass);
 }

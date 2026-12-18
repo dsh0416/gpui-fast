@@ -1,0 +1,38 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>GPUI WebGPU glyph test</title>
+<p>Outline, COLRv0, COLRv1 and sbix</p>
+<canvas width="256" height="64" hidden id="source"></canvas>
+<canvas width="256" height="64" id="snapshot"></canvas>
+<pre id="result">Rendering…</pre>
+<script type="module">
+    import init, { render } from "./gpui_web_hb_test.js";
+    import { initHarfBuzzGpu } from "./harfbuzz-gpu.mjs";
+
+    const params = new URL(location.href).searchParams;
+    const webgl = params.has("webgl");
+    const direct = !params.has("bitmap");
+    const result = document.getElementById("result");
+    const ctx = document.getElementById("snapshot").getContext("2d");
+    globalThis.capture = canvas => ctx.drawImage(canvas, 0, 0);
+    try {
+        if (direct) await initHarfBuzzGpu();
+        await init();
+        const backend = await render(document.getElementById("source"), direct, webgl);
+        const pixels = ctx.getImageData(0, 0, 256, 64).data;
+        const ink = [0, 0, 0, 0];
+        for (let i = 0; i < 256 * 64; i++) {
+            const slot = (i % 256) >> 6;
+            const [r, g, b, a] = pixels.subarray(i * 4, i * 4 + 4);
+            if (a > 120 && r > 140 && (slot === 0 ? g > 140 && b > 140 : g < 25 && b < 25)) {
+                ink[slot]++;
+            }
+        }
+        if (ink.some(n => n < 80)) throw Error("Missing glyph pixels " + ink);
+        result.textContent = "PASS " + backend + (direct && !webgl ? " direct " : " bitmap ") + ink;
+        globalThis.testResult = { ok: true, backend, ink };
+    } catch (error) {
+        result.textContent = "FAIL " + error;
+        globalThis.testResult = { ok: false, error: String(error) };
+    }
+</script>

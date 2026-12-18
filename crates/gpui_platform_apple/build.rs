@@ -1,10 +1,14 @@
 #![allow(clippy::disallowed_methods, reason = "build scripts are exempt")]
 
+#[path = "src/fast/harfbuzz_gpu/build.rs"]
+mod fast_harfbuzz_gpu;
+
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 #[path = "src/fast/rounded_clip_shader.rs"]
 mod fast_rounded_clip_shader;
 
 fn main() {
+    fast_harfbuzz_gpu::configure();
     // docs.rs builds Apple targets on a Linux host, which has no Metal compiler.
     // Rustdoc only needs the files that `metal_renderer` includes to exist.
     println!("cargo:rerun-if-env-changed=DOCS_RS");

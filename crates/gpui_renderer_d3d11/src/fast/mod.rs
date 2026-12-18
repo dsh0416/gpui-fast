@@ -13,6 +13,8 @@ pub(crate) mod draw_state;
 pub(crate) mod dynamic_textures;
 pub(crate) mod frame;
 pub(crate) mod globals;
+#[cfg(feature = "harfbuzz-gpu")]
+pub(crate) mod harfbuzz_gpu;
 pub(crate) mod layers;
 pub(crate) mod occlusion;
 pub(crate) mod opaque_tiles;

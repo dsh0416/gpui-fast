@@ -73,6 +73,8 @@ pub(crate) struct FontInfo {
     pub(crate) font_family_h: HSTRING,
     pub(crate) font_face: IDWriteFontFace3,
     pub(crate) face_info: FontFaceInfo,
+    #[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+    pub(crate) fast_paint: crate::fast::harfbuzz_gpu::Paint,
     pub(crate) features: IDWriteTypography,
     pub(crate) fallbacks: Option<IDWriteFontFallback>,
     pub(crate) font_collection: IDWriteFontCollection1,
@@ -80,7 +82,7 @@ pub(crate) struct FontInfo {
 
 pub(crate) struct DirectWriteTextSystem {
     components: DirectWriteComponents,
-    state: RwLock<DirectWriteState>,
+    pub(crate) state: RwLock<DirectWriteState>,
 }
 
 pub(crate) struct DirectWriteComponents {
@@ -106,7 +108,7 @@ impl Drop for DirectWriteComponents {
 pub(crate) struct DirectWriteState {
     pub(crate) system_font_collection: IDWriteFontCollection1,
     pub(crate) custom_font_collection: IDWriteFontCollection1,
-    fonts: Vec<FontInfo>,
+    pub(crate) fonts: Vec<FontInfo>,
     font_to_font_id: FxHashMap<Font, FontId>,
     font_info_cache: FxHashMap<usize, FontId>,
     tab_intervals: FxHashMap<(FontId, Pixels), Pixels>,
@@ -251,6 +253,10 @@ impl PlatformTextSystem for DirectWriteTextSystem {
         _font_id: FontId,
         _font_size: Pixels,
     ) -> TextRenderingMode {
+        #[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+        if let Some(mode) = crate::fast::harfbuzz_gpu::mode() {
+            return mode;
+        }
         if self.components.system_subpixel_rendering {
             TextRenderingMode::Subpixel
         } else {
@@ -523,6 +529,8 @@ impl DirectWriteState {
                 let font_info = FontInfo {
                     font_family_h: font_family_h.clone(),
                     face_info: font_face_info(&font_face),
+                    #[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+                    fast_paint: crate::fast::harfbuzz_gpu::Paint::default(),
                     font_face,
                     features: direct_write_features,
                     fallbacks,
@@ -993,6 +1001,8 @@ impl DirectWriteState {
                 union = Some(union.map_or(bounds, |union| union.union(&bounds)));
             }
         }
+        #[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+        let union = crate::fast::harfbuzz_gpu::bounds(&self.fonts[params.font_id.0], params, union);
         Ok(union.unwrap_or_default())
     }
 
@@ -1019,6 +1029,14 @@ impl DirectWriteState {
             anyhow::bail!("glyph bounds are empty");
         }
 
+        #[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+        if let Some(image) = crate::fast::harfbuzz_gpu::offer(
+            &self.fonts[params.font_id.0].font_face,
+            params,
+            glyph_bounds,
+        ) {
+            return Ok(image);
+        }
         let bitmap_data = if params.is_emoji {
             if let Ok(color) = self.rasterize_color(components, params, glyph_bounds) {
                 color
@@ -1580,6 +1598,11 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
             }
         } else {
             let face_info = &context.text_system.fonts[font_id.0].face_info;
+            #[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+            let face_info = crate::fast::harfbuzz_gpu::face_info(
+                &context.text_system.fonts[font_id.0],
+                face_info,
+            );
             let glyph_ids = unsafe {
                 slice_from_nullable(
                     glyphrun.glyphIndices,
@@ -2063,7 +2086,7 @@ pub(crate) fn font_face_info(font_face: &IDWriteFontFace3) -> FontFaceInfo {
 }
 
 /// A copy of the font table with the given tag, if the face has it.
-fn font_table(font_face: &IDWriteFontFace3, tag: [u8; 4]) -> Option<Vec<u8>> {
+pub(crate) fn font_table(font_face: &IDWriteFontFace3, tag: [u8; 4]) -> Option<Vec<u8>> {
     let mut data = std::ptr::null_mut();
     let mut size = 0;
     let mut table_context = std::ptr::null_mut();

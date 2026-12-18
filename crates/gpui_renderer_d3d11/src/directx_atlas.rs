@@ -34,6 +34,8 @@ fn is_dedicated_size(size: Size<DevicePixels>) -> bool {
 }
 
 pub(crate) struct DirectXAtlas {
+    #[cfg(feature = "harfbuzz-gpu")]
+    pub(crate) fast_outlines: crate::fast::harfbuzz_gpu::Outlines,
     pub(crate) state: Mutex<AtlasState<DirectXAtlasTextures>>,
     glyphs_invalidated: AtlasInvalidationFlag,
 }
@@ -73,6 +75,8 @@ impl DirectXAtlas {
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         DirectXAtlas {
+            #[cfg(feature = "harfbuzz-gpu")]
+            fast_outlines: crate::fast::harfbuzz_gpu::Outlines::new(device),
             state: Mutex::new(state),
             glyphs_invalidated,
         }
@@ -103,6 +107,8 @@ impl DirectXAtlas {
     ) {
         crate::fast::dynamic_textures::handle_device_lost(device, device_context);
         self.state.lock().clear(|textures| {
+            #[cfg(feature = "harfbuzz-gpu")]
+            crate::fast::harfbuzz_gpu::Outlines::reset(&self.fast_outlines, device);
             textures.device = device.clone();
             textures.device_context = device_context.clone();
             textures.monochrome_textures = AtlasTextureList::default();
@@ -122,6 +128,9 @@ impl PlatformAtlas for DirectXAtlas {
             Option<(Size<DevicePixels>, std::borrow::Cow<'a, [u8]>)>,
         >,
     ) -> anyhow::Result<Option<AtlasTile>> {
+        #[cfg(feature = "harfbuzz-gpu")]
+        return crate::fast::harfbuzz_gpu::lookup(self, key, build);
+        #[cfg(not(feature = "harfbuzz-gpu"))]
         self.state.lock().get_or_insert_with(key, build)
     }
 
@@ -150,6 +159,10 @@ impl AtlasBackend for DirectXAtlasTextures {
         size: Size<DevicePixels>,
         bytes: &[u8],
     ) -> anyhow::Result<AtlasTile> {
+        #[cfg(feature = "harfbuzz-gpu")]
+        if let Some(tile) = crate::fast::harfbuzz_gpu::take_tile(kind, size, bytes) {
+            return Ok(tile);
+        }
         let tile = self
             .allocate(size, kind, is_image)
             .ok_or_else(|| anyhow::anyhow!("failed to allocate"))?;

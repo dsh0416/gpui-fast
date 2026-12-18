@@ -1385,7 +1385,7 @@ fn read_texture_to_image(texture: &ProtocolObject<dyn MTLTexture>) -> Result<Rgb
     RgbaImage::from_raw(width, height, pixels).context("creating RGBA image from pixel data")
 }
 
-fn build_pipeline_state(
+pub(crate) fn build_pipeline_state(
     device: &ProtocolObject<dyn MTLDevice>,
     library: &ProtocolObject<dyn MTLLibrary>,
     label: &str,
@@ -1448,7 +1448,7 @@ pub(crate) struct InstanceBindings {
     path_paints: InstanceBinding,
     shadows: InstanceBinding,
     underlines: InstanceBinding,
-    monochrome_sprites: InstanceBinding,
+    pub(crate) monochrome_sprites: InstanceBinding,
     pub(crate) polychrome_sprites: InstanceBinding,
     surfaces: InstanceBinding,
     native_views: InstanceBinding,

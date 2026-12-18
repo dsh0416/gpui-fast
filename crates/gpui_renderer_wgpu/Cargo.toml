@@ -1,5 +1,6 @@
 [package]
 name = "gpui_renderer_wgpu"
+build = "src/fast/harfbuzz_gpu/build.rs"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
@@ -17,6 +18,7 @@ doctest = false
 
 [features]
 default = []
+harfbuzz-gpu = ["dep:pkg-config", "dep:scoped-tls"]
 bench-support = ["gpui/bench-support", "headless-renderer"]
 font-kit = ["dep:font-kit"]
 test-support = ["gpui/test-support", "headless-renderer"]
@@ -24,6 +26,7 @@ test-support = ["gpui/test-support", "headless-renderer"]
 headless-renderer = ["gpui/headless-renderer", "dep:image"]
 
 [dependencies]
+scoped-tls = { version = "1", optional = true }
 gpui.workspace = true
 anyhow.workspace = true
 bytemuck.workspace = true
@@ -57,6 +60,9 @@ wgpu = { workspace = true, default-features = true }
 js-sys.workspace = true
 web-sys = { workspace = true, features = ["HtmlCanvasElement"] }
 wgpu = { workspace = true, features = ["webgl"] }
+
+[build-dependencies]
+pkg-config = { version = "0.3", optional = true }
 
 [dev-dependencies]
 criterion.workspace = true

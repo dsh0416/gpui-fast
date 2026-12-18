@@ -30,6 +30,10 @@ name = "rotated_text"
 required-features = ["fast"]
 
 [[example]]
+name = "financial_digits"
+required-features = ["financial-bench"]
+
+[[example]]
 name = "views_frames"
 required-features = ["fast"]
 
@@ -66,6 +70,13 @@ default = ["fast"]
 # Build against this repository's GPUI: the showcase, `--headless` and the
 # examples, with gpui-fast's counters.
 fast = ["dep:gpui_fast", "dep:gpui_platform_fast", "dep:gpui_renderer_wgpu"]
+financial-bench = [
+    "fast",
+    "gpui_platform_fast/bench-support",
+    "gpui_platform_fast/runtime_shaders",
+    "gpui_renderer_wgpu/bench-support",
+]
+harfbuzz-gpu = ["fast", "gpui_platform_fast/harfbuzz-gpu", "gpui_renderer_wgpu/harfbuzz-gpu"]
 # Build the showcase against upstream GPUI instead, the official `gpui` crates
 # release (0.3.0), to compare the two on the same screens:
 # `cargo run -p gpui_perf --release --features upstream`, or with

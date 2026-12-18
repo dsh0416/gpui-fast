@@ -17,6 +17,10 @@ pub(crate) mod device_wake;
 pub(crate) mod drop_target_helper;
 pub(crate) mod font_fallback;
 pub(crate) mod frame_schedule;
+#[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+pub(crate) mod harfbuzz_bridge;
+#[cfg(all(feature = "d3d11", feature = "harfbuzz-gpu"))]
+pub(crate) mod harfbuzz_gpu;
 pub(crate) mod initial_placement;
 pub(crate) mod minimize_restore;
 #[cfg(test)]
