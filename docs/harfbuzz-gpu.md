@@ -66,26 +66,37 @@ resolution to the DLL directory and System32. No import library or
 changing DLLs. Missing libraries, missing entry points or unavailable
 Draw shaders leave the normal DirectWrite bitmap path active.
 
-For a Windows pixel test, use the `--no-run` output to locate the test
-executable. Put the DLL pair next to that executable before the strict
-run. This PowerShell example requires both Draw and Paint to be active.
+For the [official 15.2.0 Win64 build](https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-win64-15.2.0.zip),
+copy `libharfbuzz-0.dll`, `libharfbuzz-gpu-0.dll`, `libglib-2.0-0.dll`
+and `libintl-8.dll` from the archive's `harfbuzz-win64` directory.
+The last two are dependencies of this particular build.
+
+Start in a clean target directory with no HarfBuzz DLLs and no strict
+test variable. The first run should print `checked bitmap fallback`.
+Use the two `Running unittests` paths to locate the test executables.
+Copy the DLLs next to **each** executable before the second run, which
+requires both Draw and Paint.
 
 ```powershell
-cargo test -p gpui_platform_windows --lib --features harfbuzz-gpu,test-support --no-run
+$tests = @('test', '--release', '--locked', '-p', 'gpui_platform_windows',
+           '-p', 'gpui_renderer_d3d11', '--lib', '--features',
+           'harfbuzz-gpu,test-support', 'harfbuzz_gpu', '--', '--nocapture')
+cargo @tests
+# Copy the DLLs into both test executable directories here.
 $env:GPUI_TEST_REQUIRE_HARFBUZZ_GPU = '1'
-cargo test -p gpui_platform_windows --lib --features harfbuzz-gpu,test-support harfbuzz_gpu -- --nocapture
-Remove-Item Env:GPUI_TEST_REQUIRE_HARFBUZZ_GPU
+try { cargo @tests } finally { Remove-Item Env:GPUI_TEST_REQUIRE_HARFBUZZ_GPU }
 ```
 
-Run again without the DLLs and without the strict test variable to
-exercise bitmap fallback. For the price benchmark, place the libraries
+For the price benchmark, place the libraries
 beside `target/release/examples/financial_digits.exe`. The benchmark
 requires all quote glyphs to use the selected path.
 
-The Rust tests and benchmark have been checked for the Windows MSVC
-target from macOS. Cross-checking uses the upstream placeholder shaders.
-The four new HLSL entry points passed glslang validation. Native FXC
-compilation, pixel output and Windows timings still need a Windows run.
+On Windows 11 with a GeForce RTX 4070 and Direct3D feature level 11.1,
+all five tests passed both without DLLs and with the official 15.2.0
+build in strict mode. The strict run exercised runtime HLSL compilation,
+grayscale and simulated oblique text, COLRv0 and COLRv1 pixel readback,
+and the explicit ClearType bitmap path. All 13 characters used in the
+price grid took the direct path at both scales and all four x phases.
 
 ## Browser WebGPU
 
@@ -181,6 +192,51 @@ new document.
 The last two columns report outline and monochrome sprite counts in the last
 frame. For both quote workloads, the benchmark checks all 3,600 sprites on
 every measured frame and fails on unexpected bitmap fallback.
+
+## Windows D3D11 measurements on GeForce RTX 4070
+
+On 2026-12-19, four pairs of runs alternated which executable ran first
+on Windows 11 with a Ryzen 9 7900X and a GeForce RTX 4070. Both used
+Rust 1.100.0 MSVC, release builds with LTO and debug info disabled,
+40 warmup frames and 200 measured frames per scenario. The direct build
+used HarfBuzz 15.2.0. The benchmark used the NVIDIA driver and obtained
+all 200 GPU timestamps in every quote run.
+
+Each cell shows the median **p50 / p95** across runs in microseconds per
+frame. Submit measures elapsed time for drawing and submitting the frame.
+The final column includes the wait for GPU statistics.
+
+| Grid | Scale | Path | Submit | GPU | Wall with stats |
+| --- | --- | --- | ---: | ---: | ---: |
+| Ticking | 1× | Bitmap | 513 / 831 | 40 / 42 | 562 / 891 |
+| Ticking | 1× | Direct | 1170 / 1622 | 2495 / 4219 | 15414 / 16024 |
+| Stable | 1× | Bitmap | 289 / 476 | 40 / 41 | 338 / 543 |
+| Stable | 1× | Direct | 310 / 375 | 225 / 229 | 546 / 662 |
+| Ticking | 2× | Bitmap | 570 / 794 | 60 / 63 | 640 / 871 |
+| Ticking | 2× | Direct | 660 / 1073 | 142 / 143 | 809 / 1241 |
+| Stable | 2× | Bitmap | 297 / 345 | 61 / 62 | 368 / 449 |
+| Stable | 2× | Direct | 320 / 409 | 142 / 143 | 472 / 585 |
+
+All 3,600 price glyphs used the selected path on each frame. Each ticking
+run shaped 80,000 uncached lines and sent 312 whole lines to DirectWrite.
+Stable prices needed no new lines. Direct drawing increased median GPU
+time in every case.
+
+The large 1× outlier followed the **first scenario** in the direct
+executable. Ticking ran first in the table above. Increasing warmup
+to 500 frames still gave a median of 15.42 ms with statistics. In two
+diagnostic runs with only the workload order swapped, Stable ran first
+and took 15.51 and 15.57 ms. Ticking ran second and took 0.805 and
+0.804 ms, with about 225 µs of GPU time. The cause of the order effect
+is unknown. The first row for direct drawing cannot isolate the cost
+of changing prices.
+
+The frame timings exclude substantial startup work. The strict pixel
+test took 5.72 and 5.57 seconds in two fresh processes. A separate
+instrumented run measured 16 ms and 227 ms in `D3DCompile` for the Draw
+vertex and pixel shaders, and 12 ms and 5,031 ms for Paint. The first
+atlas currently compiles both pipelines even for monochrome prices.
+The bytecode cache only lasts for the lifetime of the process.
 
 ## Native wgpu measurements on Apple M2 Pro
 
